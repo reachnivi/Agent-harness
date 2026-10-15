@@ -94,6 +94,7 @@ def apply(ctx, config=None) -> None:
 
     threshold = config.get("threshold_tokens")
     keep_last_turns = config.get("keep_last_turns", 2)
+    verbose = config.get("verbose", True)
     if not threshold:
         return
 
@@ -105,9 +106,10 @@ def apply(ctx, config=None) -> None:
         try:
             result = ctx.compaction.compact(keep_last_turns=keep_last_turns, reason="auto")
         except Exception as exc:  # noqa: BLE001 - a failed compaction must not kill the turn
-            print(f"[compaction] skipped: {exc}")
+            if verbose:
+                print(f"[compaction] skipped: {exc}")
             return
-        if result:
+        if result and verbose:
             print(f"[compaction] {result.shadowed_events} events summarized, "
                   f"~{result.tokens_before} -> ~{result.tokens_after} tokens")
 

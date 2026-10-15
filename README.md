@@ -111,6 +111,27 @@ Config is `DS_*` in `.env`: `DS_PROVIDER`, `DS_MODEL`, `DS_BASE_URL`, `DS_API_KE
 **Read [`docs/PLUGINS.md`](docs/PLUGINS.md)** for the pattern, the gate-vs-guard distinction,
 and an honest list of what was left out.
 
+## Measuring it: `evals/`
+
+```bash
+uv run -m evals.cli          # compare context strategies; no model, no cost, seconds
+uv run -m evals.cli --list   # what each task measures
+```
+
+Context engineering without measurement is guessing with extra steps, so `evals/` scores
+verifiable multi-turn tasks under different context configurations and always prints the pass
+rate next to the context size.
+
+The design problem it solves: a *scripted* model cannot evaluate context, because it never
+reads its context — compact away a critical instruction and it still behaves perfectly. So
+`evals/model.py` is deterministic but **a function of its window**, and it fails when the
+window loses something it needed.
+
+Current headline: at the same compaction threshold, a lossy summary prompt loses a task that a
+faithful one keeps — most of compaction's damage is the *prompt's* fault. Compaction also costs
+more total tokens than the baseline, because summarizing is itself a model call. Full results
+and the four harness bugs this found: **[`docs/EVALS.md`](docs/EVALS.md)**.
+
 ### The two harnesses compared
 
 | | `stages/` + `harness/` | `dshpy/` |

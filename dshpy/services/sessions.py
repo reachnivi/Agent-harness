@@ -104,19 +104,43 @@ class SessionsService:
         Everything the model will ever see passes through here, which is what makes the
         "model-visible means logged" invariant checkable rather than aspirational.
         """
-        # Collect the ranges shadowed by a replace op, so we can skip them below.
+        # Collect the ranges shadowed by a replace op, and index each replacement by the
+        # position it stands in for.
         shadowed: set[int] = set()
+        anchored: dict[int, list[SessionEvent]] = {}
         for event in self._events:
             op = event.surface_op
             if op and op.get("op") == "replace":
                 shadowed.update(range(op["start_seq"], op["end_seq"] + 1))
+                anchored.setdefault(op["start_seq"], []).append(event)
 
         messages: list[Message] = []
         for event in self._events:
-            # An event may shadow a range that includes itself; its own surface_op wins.
-            if event.seq in shadowed and event.surface_op is None:
+            # A replacement renders AT THE POSITION IT SHADOWS, not where it was appended.
+            #
+            # This is dsh's "a position span, not a numeric interval", and it is load-bearing
+            # rather than tidy. A replacement for a `tool/result` that rendered at the end of
+            # the log would be separated from the assistant message that requested it, and both
+            # wire protocols reject a tool result that does not follow its tool call. Rendering
+            # in place keeps the history valid, which is what lets a pruning plugin substitute
+            # a stub for a spent tool result at all.
+            for replacement in anchored.get(event.seq, ()):
+                messages.extend(self._render(replacement))
+
+            # An event may shadow a range that includes itself; a replacement has already been
+            # emitted at its anchor, so skip it where it physically sits.
+            if event.surface_op and event.surface_op.get("op") == "replace":
+                continue
+            if event.seq in shadowed:
                 continue
 
+            messages.extend(self._render(event))
+        return messages
+
+    def _render(self, event: SessionEvent) -> list[Message]:
+        """One event to zero or one model-visible messages."""
+        messages: list[Message] = []
+        if True:
             if event.kind == "system/message":
                 messages.append(Message(role="system", content=event.data["content"]))
             elif event.kind == "user/message":

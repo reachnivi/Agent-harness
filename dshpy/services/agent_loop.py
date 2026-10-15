@@ -59,58 +59,77 @@ class AgentLoopService:
             sessions.append("system/message", content=self.system)
         sessions.append("user/message", content=user_input)
 
+        # turn/* and step/* are DURABLE session events, not only live ones.
+        #
+        # This was a real bug: the loop used to emit them and never log them, so
+        # `sessions.turn_boundaries()` was always empty and fork, compaction and pruning could
+        # never fire in a real session. The phase-8 tests missed it because their helper built
+        # the log by hand with `sessions.append("turn/end")` -- testing the projection while
+        # bypassing the thing that was supposed to write it. The eval harness, which drives the
+        # real loop, caught it immediately.
+        sessions.append("turn/start", input=user_input)
         ctx.emit("turn/start", user_input)
         final_text = ""
 
         for step in range(self.max_steps):  # rule 4: bounded
+            sessions.append("step/start", step=step)
             ctx.emit("step/start", step)
+            # try/finally so `step/end` is logged even on the `break` below. Without it a
+            # single-step turn logged step/start and never step/end, leaving an asymmetric
+            # log that anything counting steps would read wrong.
+            try:
 
-            # Stream, and fold as we go. Two consumers of one stream: this assembler
-            # (which needs a finished message to continue the loop) and whatever listens to
-            # `agent/stream` (which wants deltas as they arrive). Calling llm.generate() here
-            # would work identically but would give a UI nothing to render until the turn
-            # ended -- the whole point of streaming is that those two needs differ.
-            options = GenerateOptions(
-                messages=sessions.derive_messages(),
-                tools=tools.schemas(scope),
-                model=self.model,
-                max_tokens=self.max_tokens,
-                token=token,
-            )
-            assembler = BlockAssembler()
-            for chunk in llm.stream(options, self.provider):
-                # Carry the scope: a child agent shares this event bus, so a listener has
-                # no other way to tell the root agent's stream from a subagent's. Without
-                # it the UI renders both and the user sees two answers to one question.
-                ctx.emit("agent/stream", chunk, scope)
-                assembler.push(chunk)
-            completion = assembler.result()
+                # Stream, and fold as we go. Two consumers of one stream: this assembler
+                # (which needs a finished message to continue the loop) and whatever listens to
+                # `agent/stream` (which wants deltas as they arrive). Calling llm.generate() here
+                # would work identically but would give a UI nothing to render until the turn
+                # ended -- the whole point of streaming is that those two needs differ.
+                options = GenerateOptions(
+                    messages=sessions.derive_messages(),
+                    tools=tools.schemas(scope),
+                    model=self.model,
+                    max_tokens=self.max_tokens,
+                    token=token,
+                )
+                assembler = BlockAssembler()
+                for chunk in llm.stream(options, self.provider):
+                    # Carry the scope: a child agent shares this event bus, so a listener has
+                    # no other way to tell the root agent's stream from a subagent's. Without
+                    # it the UI renders both and the user sees two answers to one question.
+                    ctx.emit("agent/stream", chunk, scope)
+                    assembler.push(chunk)
+                completion = assembler.result()
 
-            sessions.append(
-                "assistant/message",
-                content=completion.text,
-                tool_calls=[vars(tc) for tc in completion.tool_calls],
-            )
-            final_text = completion.text
+                sessions.append(
+                    "assistant/message",
+                    content=completion.text,
+                    tool_calls=[vars(tc) for tc in completion.tool_calls],
+                )
+                final_text = completion.text
 
-            if not completion.tool_calls:
-                break
+                if not completion.tool_calls:
+                    break
 
-            for call in completion.tool_calls:
-                sessions.append("tool/call", call_id=call.id,
-                                name=call.name, arguments=call.arguments)
-                # Everything interesting -- policy, guards, timeouts, result rewriting --
-                # happens inside this one call, contributed by plugins the loop never names.
-                result = tools.execute(call.id, call.name, call.arguments,
-                                       token=token, scope=scope,
-                                       depth=self._depth, parents=self._parents)
-                sessions.append("tool/result", call_id=result.call_id, name=result.name,
-                                content=result.content, is_error=result.is_error)
+                for call in completion.tool_calls:
+                    sessions.append("tool/call", call_id=call.id,
+                                    name=call.name, arguments=call.arguments)
+                    # Everything interesting -- policy, guards, timeouts, result rewriting --
+                    # happens inside this one call, contributed by plugins the loop never names.
+                    result = tools.execute(call.id, call.name, call.arguments,
+                                           token=token, scope=scope,
+                                           depth=self._depth, parents=self._parents)
+                    sessions.append("tool/result", call_id=result.call_id, name=result.name,
+                                    content=result.content, is_error=result.is_error)
 
-            ctx.emit("step/end", step)
+            finally:
+                sessions.append("step/end", step=step)
+                ctx.emit("step/end", step)
         else:
             ctx.emit("turn/truncated", self.max_steps)
 
+        # Logged BEFORE the emit, so a `turn/end` listener that reads turn_boundaries() --
+        # auto-compaction and pruning both do -- already sees the turn it was woken for.
+        sessions.append("turn/end", text=final_text)
         ctx.emit("turn/end", final_text)
         return final_text
 
