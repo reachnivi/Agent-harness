@@ -22,4 +22,4 @@ build-backend = "hatchling.build"
 packages = ["harness", "common", "dshpy", "evals"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "learn"]
