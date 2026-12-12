@@ -1,8 +1,8 @@
 """Step 11 -- plugins: the loop stops growing.
 
 By step 10, every capability had edited the loop: a policy check, a session, compaction, a
-depth counter, a UI callback. Its signature had eight parameters, and adding a ninth capability
-meant a ninth edit.
+depth counter, a UI callback. Its signature had nine parameters, and adding a tenth capability
+meant a tenth edit.
 
 Here the loop is ~60 lines that know nothing about any of that (loop.py), a ~100-line kernel
 lets plugins find each other by name and listen to the loop's events (kernel.py), and every

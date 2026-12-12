@@ -57,6 +57,11 @@ class ToolDefinition:
     description: str
     parameters: dict[str, dict]  # {arg: {type, required?, description?, enum?}}
     execute: Callable[[dict, "ToolExecution"], Any]
+    # A complete JSON Schema supplied from outside -- e.g. by an MCP server. When set it is sent
+    # as-is, because rebuilding it from the flat `parameters` DSL above would silently strip
+    # nested objects, arrays of objects, oneOf and the rest. An MCP tool with structured
+    # arguments would reach the model as a flat bag of strings.
+    input_schema: dict | None = None
 
     def schema(self) -> dict:
         """The neutral schema. Adapters translate this into their provider's wire shape.
@@ -65,6 +70,9 @@ class ToolDefinition:
         `{name, input_schema}` — if the registry spoke either, it would have picked a side and
         the adapter seam would leak up into tool authoring.
         """
+        if self.input_schema is not None:
+            return {"name": self.name, "description": self.description,
+                    "parameters": self.input_schema}
         properties = {}
         required = []
         for arg, spec in self.parameters.items():
@@ -122,9 +130,10 @@ class Deny:
     reason: str
 
 
-def define_tool(name: str, description: str, parameters: dict, execute: Callable) -> ToolDefinition:
-    return ToolDefinition(name=name, description=description,
-                          parameters=parameters, execute=execute)
+def define_tool(name: str, description: str, parameters: dict, execute: Callable,
+                input_schema: dict | None = None) -> ToolDefinition:
+    return ToolDefinition(name=name, description=description, parameters=parameters,
+                          execute=execute, input_schema=input_schema)
 
 
 # --- the service ----------------------------------------------------------------------------

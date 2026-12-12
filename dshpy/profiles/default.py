@@ -22,8 +22,11 @@ import os
 
 from dotenv import load_dotenv
 
+import json
+
 from dshpy.plugins import (
     compaction_basic,
+    mcp,
     llm_anthropic,
     llm_openai,
     llm_retry,
@@ -50,6 +53,9 @@ BASE_URL = os.environ.get("DS_BASE_URL", "")           # blank -> per-adapter de
 SESSION_ROOT = os.environ.get("DS_SESSION_ROOT", ".dshpy/sessions")
 # Compact when the derived context passes this many (estimated) tokens. 0 disables it.
 COMPACT_AT = int(os.environ.get("DS_COMPACT_AT", "0"))
+# MCP servers are opt-in: a JSON object of name -> command, e.g.
+#   DS_MCP='{"text": ["python", "learn/08_mcp/example_server.py"]}'
+MCP_SERVERS = json.loads(os.environ.get("DS_MCP") or "{}")
 
 SYSTEM_PROMPT = (
     "You are a concise assistant with tools. Use a tool when it is the right way to get an "
@@ -92,6 +98,9 @@ def rows() -> list[dict]:
 
         # --- capabilities -----------------------------------------------------------------
         {"plugin": tool_core},
+        # Tools from other processes. Skipped when DS_MCP is empty -- but the row stays here,
+        # so reading this list still tells you everything the agent CAN be.
+        {"plugin": mcp, "config": {"servers": MCP_SERVERS}, "disabled": not MCP_SERVERS},
 
         # --- durability: the log is written as it happens, resume/fork read it back ------
         {"plugin": persistence},

@@ -16,9 +16,9 @@ so the diff is large on purpose. Read the three new files instead:
 ## Read this first
 
 1. **Count the pressure.** Open `learn/10_subagents/agent.py` and look at `run_agent()`'s
-   signature: eight parameters, plus a module-global `_depth`. Every one was a capability
+   signature: nine parameters, plus a module-global `_depth`. Every one was a capability
    that had to be threaded through the loop.
-2. `loop.py` — now ~70 lines. Find the two events: `"tool/execute"` and `"turn/end"`.
+2. `loop.py` — `run()` is 31 lines of code with 3 parameters, down from 41 and 9. Find the two events: `"tool/execute"` and `"turn/end"`.
 3. `plugins.py` — find `permissions`: it's a listener that refuses by **not calling `next()`**.
 4. `build_app()` in `agent.py` — the whole agent is a list of `app.mount(...)` calls.
 

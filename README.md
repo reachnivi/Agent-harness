@@ -1,5 +1,15 @@
 # agent-harness
 
+**Start here: [`learn/`](learn/README.md)** — eleven steps from one HTTP POST to a plugin
+architecture, each a runnable folder that adds exactly one idea. `diff -ru learn/03_one_tool
+learn/04_loop` and the diff is the lesson. No SDK anywhere.
+
+Then [`dshpy/`](dshpy) is where the ladder ends up, at full scale: streaming over two wire
+protocols, a filesystem and shell behind swappable seams, persistence and fork, compaction,
+subagents with scoped tools, MCP, and an eval harness that measures context strategies.
+
+---
+
 Building an agent harness from scratch, to learn how one works.
 
 The whole idea in one line: **an agent is a `while` loop over a list of messages.** Each stage

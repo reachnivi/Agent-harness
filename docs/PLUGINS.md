@@ -87,6 +87,7 @@ pins this down.
 | `ctx.persistence` | `services/persistence.py` | storing/reloading a log; JSONL backend |
 | `ctx.compaction` | `services/compaction.py` | replacing a span of history with a summary |
 | `ctx.subagents` | `services/subagents.py` | named registry of delegation providers |
+| `ctx.mcp` | `plugins/mcp.py` | connected MCP servers, their era and tools |
 
 dsh has many more (`ctx.agents`, `ctx.jobs`, `ctx.fs`, `ctx.sandbox`, `ctx.commands`,
 `ctx.approval`, …). The four here are enough to show the shape.
@@ -235,6 +236,37 @@ while looping forever, so requests also carry their ancestry.
   `agent/stream` on the same bus, so `stream_ui` rendered the child's reply *and* the parent's
   — two answers to one question with no way to tell which was authoritative. The event now
   carries its scope.
+
+## MCP (tools from other processes)
+
+`plugins/mcp.py` connects MCP servers over stdio and registers each tool into `ctx.tools` as
+`mcp__<server>__<tool>`. From there an MCP tool goes through the **ordinary** pipeline —
+permission gate, guards, timeout, telemetry — with no special case anywhere. That is the
+architecture paying off: MCP is a plugin that registers tools, not a branch in the loop.
+
+Opt-in, as in dsh: `DS_MCP='{"text": ["python", "learn/08_mcp/example_server.py"]}'`.
+
+**Two protocol eras.** 2026-07-28 removed the `initialize` handshake; every request now carries
+its version, client info and capabilities in `params._meta`. `mcp_protocol.py` probes
+`server/discover` and goes modern only on positive evidence, falling back to the handshake on
+anything else — the official SDK's denylist rule. The wire facts came from **recordings of the
+official SDK client talking to its own server**, not memory: the spec change postdates the
+knowledge this was written with, and the spec site was unreachable from this environment.
+
+Decisions worth knowing:
+
+- **Descriptions are untrusted.** Third-party text straight into the model's context — the
+  "tool poisoning" vector. Capped and labelled with their origin; the gate is the real defence.
+- **MCP tools fall through to `ask`.** No default-policy entry: trust in third-party code is
+  granted per tool.
+- **A full JSON Schema passes through untouched.** `ToolDefinition` gained `input_schema`,
+  because rebuilding from the flat parameter DSL would strip nested objects and arrays.
+- **Cancellation tells the server.** A cancelled call sends `notifications/cancelled` rather
+  than walking away from work the server is still doing.
+- **A broken optional server is skipped**, not fatal, unless marked `required`.
+
+`learn/08_mcp` is the readable version of the same protocol, and its interop tests found two
+bugs that self-testing could not — see `learn/08_mcp/README.md`.
 
 ## What was deliberately left out
 
