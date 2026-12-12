@@ -21,8 +21,23 @@ LEARN = Path(__file__).parent
 
 
 def load_step(step: str, module: str = "agent"):
-    """Import `learn/<step>/<module>.py` fresh, under a name no other step can collide with."""
-    path = LEARN / step / f"{module}.py"
+    """Import `learn/<step>/<module>.py` fresh, under a name no other step can collide with.
+
+    Later steps span several files (`from registry import Registry`), and several steps have a
+    file with the same name. So before loading, the step's own folder goes first on sys.path
+    and any cached sibling module is evicted -- otherwise step 06's `import registry` would
+    quietly reuse step 05's, and the test would exercise last step's code.
+    """
+    step_dir = LEARN / step
+    for entry in list(sys.path):
+        if Path(entry).parent == LEARN:          # another step's folder from an earlier load
+            sys.path.remove(entry)
+    sys.path.insert(0, str(step_dir))
+    for sibling in step_dir.glob("*.py"):
+        if not sibling.name.startswith("test_"):
+            sys.modules.pop(sibling.stem, None)
+
+    path = step_dir / f"{module}.py"
     name = f"learn_{step}_{module}"
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
