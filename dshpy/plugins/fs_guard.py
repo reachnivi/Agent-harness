@@ -50,6 +50,33 @@ class PathEscape(PermissionError):
     """A path resolved to somewhere outside the allowed root."""
 
 
+def _resolve(candidate: Path, original: str) -> Path:
+    """Resolve symlinks fully, and refuse a path that cannot be resolved.
+
+    Strict first: it follows every link and fails on a loop. If the path simply does not exist
+    yet -- writing a new file is legitimate -- fall back to non-strict resolution, which still
+    resolves every existing parent component.
+
+    WHY NOT JUST `candidate.resolve()`: its behavior on a symlink loop changed in Python 3.13.
+    Up to 3.12 it raised RuntimeError; from 3.13 it silently returns the path UNRESOLVED. This
+    guard used to rely on the exception, so moving the project to a newer interpreter quietly
+    stopped it recognizing loops -- no test failed until the container's Python changed. A loop
+    cannot escape the root on its own (the OS refuses it with ELOOP), but a confinement check
+    whose answer depends on the interpreter version is not a confinement check. Ask the
+    question explicitly instead of inferring it from an exception.
+    """
+    try:
+        return candidate.resolve(strict=True)
+    except FileNotFoundError:
+        pass  # does not exist yet: resolve what does exist
+    except (OSError, RuntimeError) as exc:  # ELOOP, permission denied, pre-3.13 loop error
+        raise PathEscape(f"unusable path {original!r}: {exc}") from None
+    try:
+        return candidate.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise PathEscape(f"unusable path {original!r}: {exc}") from None
+
+
 def apply(ctx, config=None) -> None:
     config = config or {}
     root = Path(config.get("root", Path.cwd())).resolve()
@@ -63,10 +90,7 @@ def apply(ctx, config=None) -> None:
         candidate = Path(path).expanduser()
         if not candidate.is_absolute():
             candidate = root / candidate
-        try:
-            resolved = candidate.resolve()
-        except (OSError, RuntimeError) as exc:  # RuntimeError: symlink loop
-            raise PathEscape(f"unusable path {path!r}: {exc}") from None
+        resolved = _resolve(candidate, path)
 
         if resolved != root and root not in resolved.parents:
             raise PathEscape(

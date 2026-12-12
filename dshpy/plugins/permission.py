@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dshpy.plugins.fs_guard import PathEscape, _resolve
 from dshpy.services.tools import Deny
 
 name = "permission"
@@ -89,16 +90,17 @@ def apply(ctx, config=None) -> None:
         for key, value in exec_.arguments.items():
             if not isinstance(value, str) or key not in {"path", "file", "filename", "dir"}:
                 continue
+            candidate = Path(value).expanduser()
+            # Resolve a relative path against the ROOT, not the process cwd. Getting this
+            # wrong makes the guard reject `read_file("f.txt")` as an escape, because
+            # Path("f.txt").resolve() silently anchors to wherever the process happens to be
+            # running -- which is not where the agent's root is.
+            if not candidate.is_absolute():
+                candidate = root / candidate
             try:
-                candidate = Path(value).expanduser()
-                # Resolve a relative path against the ROOT, not the process cwd. Getting this
-                # wrong makes the guard reject `read_file("f.txt")` as an escape, because
-                # Path("f.txt").resolve() silently anchors to wherever the process happens to
-                # be running -- which is not where the agent's root is.
-                if not candidate.is_absolute():
-                    candidate = root / candidate
-                resolved = candidate.resolve()
-            except (OSError, RuntimeError):
+                # Same helper as fs_guard, so both guards agree on loops across Python versions.
+                resolved = _resolve(candidate, value)
+            except PathEscape:
                 return Deny(f"unusable path in {key!r}")
             if resolved != root and root not in resolved.parents:
                 return Deny(f"path {value!r} is outside the project root")

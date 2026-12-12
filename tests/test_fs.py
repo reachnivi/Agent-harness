@@ -427,3 +427,18 @@ def test_yes_answers_the_prompt_rather_than_rewriting_policy(tmp_path):
     # The explicit policy still says "ask" -- the override is the answer, not the policy.
     assert permission.DEFAULT_POLICY["bash"] == "ask"
     assert rt.services  # boots
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink creation needs privileges")
+def test_a_dangling_symlink_pointing_outside_is_refused_for_writes(fs_rt, tmp_path):
+    """The link exists but its target does not, so strict resolution fails with
+    FileNotFoundError and the guard falls back to non-strict resolution -- which must still
+    follow the link and see that it points outside. Otherwise a write could create a file
+    outside the root through a link the guard never resolved."""
+    rt, tmp = fs_rt
+    outside_target = tmp_path.parent / "would_be_created_outside.txt"
+    (tmp / "trap.txt").symlink_to(outside_target)
+
+    with pytest.raises(PathEscape, match="outside the project root"):
+        rt.services["fs"].write_text("trap.txt", "escaped")
+    assert not outside_target.exists(), "a write escaped the root through a dangling link"
